@@ -1,0 +1,3 @@
+faaa701b7250ed716fe3eb502a6ed80f5c77d31258f5f92c795719fbeae54e86 assets/models/quran-base-encoder.int8.onnx
+1b19292bee6eb2bd1514aa80793b580303b2868f8596ccf1bce79c46f3128c2b assets/models/quran-base-decoder.int8.onnx
+b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 assets/models/quran-base-tokens.txt
