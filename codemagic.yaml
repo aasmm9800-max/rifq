@@ -1,3 +1,4 @@
+
 workflows:
   check:
     name: Rifq check (fast)
@@ -13,21 +14,27 @@ workflows:
     max_build_duration: 60
     environment:
       flutter: stable
+
     scripts:
       - name: Android files
         script: |
           flutter create --platforms=android --org com.rifq .
           python3 tool/patch_android.py
+
       - name: Speech model
         script: sh tool/get_model.sh
+
       - name: Packages
         script: flutter pub get
+
       - name: Analyze
         script: flutter analyze --no-fatal-infos
+
       - name: Test
         script: flutter test
+
       - name: Build
-        script: flutter build apk --release
-        # لاحقاً: flutter build appbundle --release
+        script: flutter build apk --release --split-per-abi
+
     artifacts:
-      - build/app/outputs/flutter-apk/app-release.apk
+      - build/app/outputs/flutter-apk/*.apk
