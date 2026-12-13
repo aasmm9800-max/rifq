@@ -6,7 +6,8 @@ String arabicNumber(int n) =>
 
 /// نص ثابت التخطيط: الإخفاء يغيّر اللون فقط ولا يغيّر المواضع.
 class PageText extends StatelessWidget {
-  const PageText({super.key, required this.ayahs, required this.firstAyah, required this.marks, required this.testing, this.size = 26});
+  const PageText({super.key, required this.ayahs, required this.firstAyah, required this.marks, required this.testing, this.cursor = 0, this.size = 26});
+  final int cursor;
   final List<List<String>> ayahs;
   final int firstAyah;
   final List<Mark> marks;
@@ -20,16 +21,24 @@ class PageText extends StatelessWidget {
     var i = 0;
     for (var a = 0; a < ayahs.length; a++) {
       for (final w in ayahs[a]) {
-        final m = testing ? marks[i] : Mark.correct;
-        i++;
-        final shown = !testing || m == Mark.correct || m == Mark.helped;
+        final at = i++;
+        final m = testing ? marks[at] : Mark.hidden;
+        // غير المؤكد عند موضع القراءة لا يكشف الجواب.
+        final Color? color = !testing
+            ? ink
+            : switch (m) {
+                Mark.correct => const Color(0xFF1E9E5A),
+                Mark.wrong => const Color(0xFFD32F2F),
+                Mark.skipped => const Color(0xFFE08A00),
+                Mark.uncertain => at < cursor ? const Color(0xFFE08A00) : null,
+                Mark.helped => const Color(0xFFB08D3C),
+                Mark.hidden => null,
+              };
         spans.add(TextSpan(
             text: w,
             style: TextStyle(
-                color: shown ? (m == Mark.helped ? const Color(0xFFB08D3C) : ink) : Colors.transparent,
-                backgroundColor: m == Mark.uncertain
-                    ? const Color(0x66E0B83C)
-                    : m == Mark.skipped ? const Color(0x55C0392B) : null)));
+                color: color ?? Colors.transparent,
+                backgroundColor: color == null && m == Mark.uncertain ? const Color(0x66E0B83C) : null)));
         spans.add(const TextSpan(text: ' '));
       }
       spans.add(TextSpan(text: '\u06DD${arabicNumber(firstAyah + a)} ', style: const TextStyle(color: Color(0xFFB08D3C))));

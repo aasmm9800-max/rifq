@@ -1,18 +1,18 @@
-# تقرير الاختبار (Linux، ليس هاتفاً)
-- tool/check.dart: ‏10/10. و dart analyze للمطابقة والمقطّع والأدوات: بلا مشاكل.
-- ملفات النموذج: الأسماء وSHA256 مطابقة لبصمات إصدار GitHub.
-- النموذج يعمل عبر sherpa-onnx 2.0.4 (Python)، لا من داخل التطبيق.
-- لم تُشغَّل: flutter pub get، flutter analyze، flutter test، flutter build apk (المستودعات اللازمة محجوبة).
-- engine.dart وواجهة sherpa/record لم تخضع لتحليل الأنواع.
+# تقرير الاختبار (حاسوب Linux، ليس هاتفاً)
+- tool/check.dart: ‏18/18.
+- dart analyze لمجلدي lib وtest/cases.dart مع مصادر Flutter والمكتبات (sherpa_onnx 2.0.4، record 6.2.1، audioplayers 6.8.1): بلا مشاكل.
+- لم تُشغَّل: flutter pub get، flutter test، flutter build apk، ولا الميكروفون أو صوت التنبيه.
 
-## كود Dart للمقطّع والمطابقة على تسجيل يس 1-5 (12 كلمة) ونسخ معدلة منه
-- yasin :  correct 12, skipped 0, uncertain 0, repeats 0, unmatched 0, cursor 12/12 
-- yasin_pause3s :  correct 11, skipped 0, uncertain 1, repeats 0, unmatched 1, cursor 12/12 
-- yasin_quiet_x0.2 :  correct 1, skipped 0, uncertain 0, repeats 0, unmatched 3, cursor 1/12 
-- yasin_noise :  correct 11, skipped 0, uncertain 1, repeats 0, unmatched 2, cursor 12/12 
-- yasin_repeat :  correct 12, skipped 0, uncertain 0, repeats 2, unmatched 2, cursor 12/12 
-- yasin_cut_middle :  correct 7, skipped 4, uncertain 1, repeats 0, unmatched 2, cursor 12/12 
-- tlog :  correct 0, skipped 0, uncertain 0, repeats 0, unmatched 0, cursor 0/1 
+## تسجيل يس 1-5 (12 كلمة) ونسخ معدلة منه، عبر مقطّع ومطابقة التطبيق (بعد المقاطع فقط)
+| الحالة | صحيح | أحمر | متجاوز (برتقالي) |
+|---|---|---|---|
+| الأصلي | 12 | 0 | 0 |
+| صوت خافت | 12 | 0 | 0 |
+| ضجيج | 12 | 0 | 0 |
+| تكرار | 12 | 0 | 0 |
+| توقف 3 ثوان | 9 | 0 | 3 |
+| حذف كلمة بالقص | 9 | 0 | 3 |
+| حذف جزء أكبر | 6 | 0 | 6 |
+| تبديل العزيز بالحكيم | 11 | 1 | 0 |
 
-tlog: ملف شبه صامت فلا ينتج مقاطع. cut_middle: حُذف جزء من الصوت عمداً.
-الإعدادات ضُبطت على هذا التسجيل نفسه، فليست دليلاً على دقة عامة. التلاوة الخافتة تفشل.
+الإعدادات ضُبطت على هذا التسجيل نفسه. النموذج: FastConformer، ترخيص NPL-1.1 (مجاني غير تجاري).

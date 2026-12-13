@@ -8,8 +8,15 @@ class Segmenter {
   final _blocks = <Float32List>[];
   final _levels = <double>[];
   int? _odd;
-  double _noise = 0.003, _peak = 0;
-  int _quiet = 0, _voiced = 0;
+  double _noise = 0.0005, _peak = 0;
+  int _quiet = 0, _voiced = 0, _shown = 0;
+
+  /// لقطة من المقطع الجاري كل 0.8 ثانية لإظهار الكلمات أثناء القراءة.
+  Float32List? partial() {
+    if (_voiced == 0 || _blocks.length - _shown < 8) return null;
+    _shown = _blocks.length;
+    return Float32List.fromList([for (final b in _blocks) ...b]);
+  }
 
   List<Float32List> add(Uint8List bytes) {
     for (final b in bytes) {
@@ -39,7 +46,7 @@ class Segmenter {
     final level = sqrt(power / b.length);
     // العتبة نسبية إلى صوت القارئ كي لا يضيع الصوت الخافت.
     _peak = max(level, _peak * 0.995);
-    final loud = level > max(0.002, min(0.03, max(_noise * 3, _peak * 0.2)));
+    final loud = level > max(0.002, min(0.03, max(_noise * 3, _peak * 0.1)));
     if (!loud) _noise = 0.9 * _noise + 0.1 * level;
     _blocks.add(b);
     _levels.add(level);
@@ -50,8 +57,9 @@ class Segmenter {
       _quiet++;
     }
     if (_voiced == 0) {
-      if (_blocks.length > 5) _cut(1);
-    } else if (_quiet >= 3) {
+      if (_blocks.length > 8) _cut(1);
+    } else if (_quiet >= 3 && (_voiced >= 12 || _quiet >= 10)) {
+      // لا نقطع مقطعاً قصيراً جداً فالنموذج قد لا يتعرف عليه.
       out.add(_cut(_blocks.length));
     } else if (_blocks.length >= 200) {
       // مقطع طويل: اقطع عند أهدأ جزء في آخر 4 ثوان.
@@ -67,6 +75,7 @@ class Segmenter {
   Float32List _cut(int n) {
     final r = Float32List.fromList([for (final b in _blocks.take(n)) ...b]);
     _blocks.removeRange(0, n);
+    _shown = 0;
     _levels.removeRange(0, n);
     _voiced = 0;
     _quiet = 0;

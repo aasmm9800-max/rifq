@@ -1,8 +1,10 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../mushaf/page_text.dart';
 import 'aligner.dart';
 import 'engine.dart';
+import 'tone.dart';
 
 class TestScreen extends StatefulWidget {
   const TestScreen({super.key, required this.surah});
@@ -13,6 +15,9 @@ class TestScreen extends StatefulWidget {
 
 class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
   final engine = Engine();
+  final player = AudioPlayer();
+  final alerted = <int>{};
+  Session? preview;
   late final List<dynamic> verses = widget.surah['verses'] as List;
   late RangeValues range = RangeValues(1, verses.length.clamp(1, 10).toDouble());
   late Session session;
@@ -36,18 +41,46 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
     ];
     session = Session([for (final a in ayahs) ...a]);
     started = DateTime.now();
+    alerted.clear();
+    preview = null;
+  }
+
+  Future<void> _beep() async {
+    try {
+      // دون طلب تركيز صوتي كي لا يتوقف التسجيل.
+      await player.play(BytesSource(alertWav(), mimeType: 'audio/wav'),
+          ctx: AudioContext(android: const AudioContextAndroid(audioFocus: AndroidAudioFocus.none)));
+    } catch (e) {
+      debugPrint('rifq: alert failed $e');
+    }
+  }
+
+  void _heard(String text, bool partial) {
+    if (partial) {
+      preview = session.copy()..hear(text, partial: true);
+    } else {
+      session.hear(text);
+      preview = null;
+      var fresh = false;
+      for (var i = 0; i < session.marks.length; i++) {
+        if (session.marks[i] == Mark.wrong && alerted.add(i)) fresh = true;
+      }
+      if (fresh) _beep();
+    }
+    setState(() {});
   }
 
   Future<void> _stop() async {
     if (mounted) setState(() => listening = false);
     await engine.stop();
+    preview = null;
   }
 
   Future<void> _mic() async {
     if (listening) return _stop();
     final current = session;
-    engine.onText = (text) {
-      if (mounted && identical(current, session)) setState(() => session.hear(text));
+    engine.onText = (text, partial) {
+      if (mounted && identical(current, session)) _heard(text, partial);
     };
     engine.onError = (e) => _say('خطأ في التعرف: $e');
     setState(() => listening = true);
@@ -86,6 +119,7 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
     final report = 'سورة ${widget.surah['name']}\n'
         'تعرّف عليها: $ok من $total\n'
         'متجاوزة (محتملة): ${session.count(Mark.skipped)}\n'
+        'أخطاء مؤكدة: ${session.count(Mark.wrong)}\n'
         'غير مؤكدة: ${session.count(Mark.uncertain)}\n'
         'بالمساعدة: ${session.count(Mark.helped)}\n'
         'مكررة: ${session.repeats}، لم تُطابق: ${session.unmatched}\n'
@@ -106,6 +140,7 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     engine.dispose();
+    player.dispose();
     super.dispose();
   }
 
@@ -130,7 +165,13 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
           Expanded(
               child: SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  child: PageText(ayahs: ayahs, firstAyah: range.start.round(), marks: session.marks, testing: testing, size: size))),
+                  child: PageText(ayahs: ayahs, firstAyah: range.start.round(), marks: (preview ?? session).marks, cursor: (preview ?? session).cursor, testing: testing, size: size))),
+          if (testing && session.spoken.isNotEmpty)
+            ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 80),
+                child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+                  for (final e in session.spoken.entries) Text('سمع التطبيق «${e.value}» والصحيح «${session.words[e.key]}»'),
+                ])),
           SafeArea(
               child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
             if (!testing)

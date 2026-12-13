@@ -1,6 +1,6 @@
 import 'dart:math';
 
-enum Mark { hidden, correct, uncertain, skipped, helped }
+enum Mark { hidden, correct, uncertain, skipped, helped, wrong }
 
 String _clean(String s) => s
     .replaceAll(RegExp('[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u0640]'), '')
@@ -46,6 +46,11 @@ class Session {
   }
   Session._(this.words, this.marks, this.cursor, this.repeats, this.unmatched);
 
+  /// ما سمعه التطبيق مكان الكلمة الخاطئة (فقط عند وضوح التقابل).
+  final Map<int, String> spoken = {};
+  final List<String> _pending = [];
+  bool _anchored = false; // طابقنا كلمة في هذا المقطع نفسه
+
   final List<String> words;
   final List<Mark> marks;
   int cursor;
@@ -54,7 +59,9 @@ class Session {
 
   bool get done => cursor >= words.length;
   Session copy() =>
-      Session._(words, List.of(marks), cursor, repeats, unmatched);
+      Session._(words, List.of(marks), cursor, repeats, unmatched)
+        ..spoken.addAll(spoken)
+        .._pending.addAll(_pending);
 
   /// علامات الوقف ليست كلمات منطوقة.
   void _skipSigns() {
@@ -67,45 +74,79 @@ class Session {
   void _accept(int i, Mark m) {
     marks[i] = m;
     cursor = i + 1;
+    _pending.clear();
     _skipSigns();
   }
 
-  void hear(String text) {
+  /// [partial]: نتيجة أثناء القراءة؛ تُظهر الصحيح فقط ولا تحكم بخطأ.
+  void hear(String text, {bool partial = false}) {
     final heard = text.split(RegExp(r'\s+')).where((h) => _clean(h).isNotEmpty).toList();
+    if (partial && heard.isNotEmpty) heard.removeLast(); // قد تكون ناقصة
+    _anchored = false;
     for (var n = 0; n < heard.length && !done; n++) {
       var h = heard[n];
-      // «يا أيها» المنطوقة كلمتان وهي في الرسم كلمة واحدة.
+      // «يا أيها» كلمتان نطقاً وكلمة واحدة رسماً.
       if (n + 1 < heard.length && similarity(words[cursor], h) < 1 && similarity(words[cursor], h + heard[n + 1]) == 1) {
         h += heard[++n];
       }
       if (similarity(words[cursor], h) == 1) {
         _accept(cursor, Mark.correct);
+        _anchored = true;
         continue;
       }
-      if (words.sublist(max(0, cursor - 8), cursor).any((w) => similarity(w, h) == 1)) {
+      // كلمة سابقة يتبعها ما بعد الموضع هي إبدال لا تكرار.
+      final after = _nextWord(cursor);
+      final replaced = n + 1 < heard.length && after < words.length && similarity(words[after], heard[n + 1]) == 1;
+      if (!replaced && words.sublist(max(0, cursor - 8), cursor).any((w) => similarity(w, h) == 1)) {
         repeats++;
         continue;
       }
-      var found = -1;
-      for (var j = cursor + 1; j < min(cursor + 9, words.length); j++) {
-        // القفز يحتاج دليلاً: كلمة طويلة أو تطابق الكلمة التالية أيضاً.
-        final next = n + 1 < heard.length && j + 1 < words.length && similarity(words[j + 1], heard[n + 1]) == 1;
-        if (similarity(words[j], h) == 1 && (next || (j <= cursor + 3 && _clean(h).length >= 4))) {
-          found = j;
-          break;
-        }
-      }
-      if (found >= 0) {
-        for (var k = cursor; k < found; k++) {
-          if (marks[k] != Mark.uncertain) marks[k] = Mark.skipped;
-        }
-        _accept(found, Mark.correct);
-      } else {
-        // لا تخمين: تبقى الكلمة مخفية مع علامة مراجعة.
-        unmatched++;
-        if (similarity(words[cursor], h) >= 0.6) marks[cursor] = Mark.uncertain;
-      }
+      if (partial) return;
+      if (_jump(heard, n, h)) continue;
+      unmatched++;
+      _pending.add(h);
+      if (similarity(words[cursor], h) >= 0.6) marks[cursor] = Mark.uncertain;
     }
+  }
+
+  List<int> _ahead() => [
+        for (var j = cursor + 1, k = 0; j < words.length && k < 8; j++)
+          if (variants(words[j]).isNotEmpty && ++k > 0) j
+      ];
+
+  int _nextWord(int j) {
+    do {
+      j++;
+    } while (j < words.length && variants(words[j]).isEmpty);
+    return j;
+  }
+
+  /// قفزة إلى كلمة لاحقة. الخطأ لا يتأكد إلا بدليل من السياق.
+  bool _jump(List<String> heard, int n, String h) {
+    final ahead = _ahead();
+    for (var g = 0; g < ahead.length; g++) {
+      final j = ahead[g];
+      if (similarity(words[j], h) != 1) continue;
+      final gap = [cursor, ...ahead.take(g)];
+      final after = _nextWord(j);
+      final two = n + 1 < heard.length && after < words.length && similarity(words[after], heard[n + 1]) == 1;
+      final long = _clean(h).length >= 4;
+      if (!two && !(long && g < 3)) continue;
+      // كلمة مسموعة مشابهة للمطلوبة قد تكون خطأ النموذج لا القارئ.
+      final clear = _pending.isEmpty || _pending.length == gap.length &&
+          [for (var i = 0; i < gap.length; i++) similarity(words[gap[i]], _pending[i]) < 0.6].every((x) => x);
+      final sure = gap.length <= 3 &&
+          gap.every((i) => marks[i] != Mark.uncertain) &&
+          ((two && clear && (_pending.isNotEmpty || _anchored)) || (long && gap.length == 1 && _pending.length == 1 && clear && cursor > 0));
+      for (var i = 0; i < gap.length; i++) {
+        marks[gap[i]] = sure ? Mark.wrong : Mark.skipped;
+        if (sure && _pending.isNotEmpty) spoken[gap[i]] = _pending[i];
+      }
+      _accept(j, Mark.correct);
+      _anchored = true;
+      return true;
+    }
+    return false;
   }
 
   void help() {

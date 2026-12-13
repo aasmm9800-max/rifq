@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -19,14 +20,14 @@ class Engine {
   Future<bool>? _starting;
   int _pending = 0;
   bool _disposed = false;
-  void Function(String)? onText;
+  void Function(String text, bool partial)? onText;
   void Function(String)? onError;
 
   Future<void> _load() async {
     final dir = (await getApplicationSupportDirectory()).path;
-    for (final n in ['encoder.int8.onnx', 'decoder.int8.onnx', 'tokens.txt']) {
-      final data = await rootBundle.load('assets/models/quran-base-$n');
-      final f = File('$dir/quran-base-$n');
+    for (final n in ['model.int8.onnx', 'tokens.txt']) {
+      final data = await rootBundle.load('assets/models/$n');
+      final f = File('$dir/fc-$n');
       if (!await f.exists() || await f.length() != data.lengthInBytes) {
         final part = File('${f.path}.part');
         await part.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
@@ -40,12 +41,12 @@ class Engine {
         ready.complete(m);
         return;
       }
-      final (bool ok, String value) = m as (bool, String);
+      final (bool ok, String value, bool partial) = m as (bool, String, bool);
       if (!ready.isCompleted) {
         ready.completeError(StateError(value));
         return;
       }
-      ok ? onText?.call(value) : onError?.call(value);
+      ok ? onText?.call(value, partial) : onError?.call(value);
       if (--_pending == 0) _drain?.complete();
     });
     await Isolate.spawn(_run, (port.sendPort, dir));
@@ -66,14 +67,19 @@ class Engine {
     if (_disposed) return true;
     final stream = await _mic.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1));
     final end = _streamEnd = Completer<void>();
-    _sub = stream.listen((b) => _segmenter.add(b).forEach(_send), onDone: end.complete, onError: (Object e) => onError?.call('$e'));
+    _sub = stream.listen((b) {
+      _segmenter.add(b).forEach(_send);
+      // تُتجاوز اللقطة إن كان النموذج مشغولاً.
+      final live = _pending == 0 ? _segmenter.partial() : null;
+      if (live != null) _send(live, partial: true);
+    }, onDone: end.complete, onError: (Object e) => onError?.call('$e'));
     return true;
   }
 
-  void _send(Float32List samples) {
+  void _send(Float32List samples, {bool partial = false}) {
     if (_worker == null) return;
     _pending++;
-    _worker!.send(samples);
+    _worker!.send((samples, partial));
   }
 
   /// يوقف الميكروفون وينتظر نتائج كل المقاطع.
@@ -111,12 +117,11 @@ void _run((SendPort, String) args) {
     initBindings();
     recognizer = OfflineRecognizer(OfflineRecognizerConfig(
         model: OfflineModelConfig(
-            whisper: OfflineWhisperModelConfig(encoder: '$dir/quran-base-encoder.int8.onnx', decoder: '$dir/quran-base-decoder.int8.onnx', language: 'ar', task: 'transcribe'),
-            tokens: '$dir/quran-base-tokens.txt',
-            modelType: 'whisper',
+            nemoCtc: OfflineNemoEncDecCtcModelConfig(model: '$dir/fc-model.int8.onnx'),
+            tokens: '$dir/fc-tokens.txt',
             numThreads: 2)));
   } catch (e) {
-    out.send((false, '$e'));
+    out.send((false, '$e', false));
     return;
   }
   final input = ReceivePort();
@@ -127,17 +132,20 @@ void _run((SendPort, String) args) {
       input.close();
       return;
     }
+    final (Float32List samples, bool partial) = m as (Float32List, bool);
     try {
       final s = recognizer.createStream();
       try {
-        s.acceptWaveform(samples: m as Float32List, sampleRate: 16000);
+        final watch = Stopwatch()..start();
+        s.acceptWaveform(samples: samples, sampleRate: 16000);
         recognizer.decode(s);
-        out.send((true, recognizer.getResult(s).text));
+        debugPrint('rifq: ${samples.length / 16000}s decoded in ${watch.elapsedMilliseconds}ms partial=$partial');
+        out.send((true, recognizer.getResult(s).text, partial));
       } finally {
         s.free();
       }
     } catch (e) {
-      out.send((false, '$e'));
+      out.send((false, '$e', partial));
     }
   });
 }

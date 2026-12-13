@@ -16,6 +16,6 @@ void main(List<String> a) {
   } else {
     final s = Session(File(a[1]).readAsStringSync().trim().split(' '));
     File(a[2]).readAsLinesSync().forEach(s.hear);
-    print('correct ${s.count(Mark.correct)}, skipped ${s.count(Mark.skipped)}, uncertain ${s.count(Mark.uncertain)}, repeats ${s.repeats}, unmatched ${s.unmatched}, cursor ${s.cursor}/${s.words.length}');
+    print('correct ${s.count(Mark.correct)}, wrong ${s.count(Mark.wrong)} [${s.spoken.entries.map((e) => '${s.words[e.key]}<-${e.value}').join(',')}], skipped ${s.count(Mark.skipped)}, uncertain ${s.count(Mark.uncertain)}, repeats ${s.repeats}, unmatched ${s.unmatched}, cursor ${s.cursor}/${s.words.length}');
   }
 }

@@ -1,3 +1,2 @@
-faaa701b7250ed716fe3eb502a6ed80f5c77d31258f5f92c795719fbeae54e86 assets/models/quran-base-encoder.int8.onnx
-1b19292bee6eb2bd1514aa80793b580303b2868f8596ccf1bce79c46f3128c2b assets/models/quran-base-decoder.int8.onnx
-b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 assets/models/quran-base-tokens.txt
+30e585215dbcc0ad2036269a966accbcfa8f83e4f0066190a08bde9857f5b946  assets/models/model.int8.onnx
+b6d21b3555fb3fc7a89942d677e80ce4f6274896b72544671510a9c10f2d62a3  assets/models/tokens.txt

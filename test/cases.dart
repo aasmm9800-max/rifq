@@ -16,7 +16,7 @@ Map<String, bool Function()> cases = {
     final s = Session(w)..hear('الحمد لله رب العالمين الرحيم');
     return s.marks[4] == x && s.marks[5] == c;
   },
-  'تجاوز': () => (Session(w)..hear('الحمد رب العالمين')).marks[1] == x,
+  'تجاوز بلا سياق كافٍ': () => (Session(w)..hear('الحمد العالمين')).marks[1] == x,
   'كلمة قصيرة منفردة لا تسبب قفزاً': () => (Session(w)..hear('رب')).cursor == 0,
   'توقف ثم عودة': () {
     final s = Session(w)..hear('الحمد لله')..hear('')..hear('لله رب العالمين');
@@ -26,6 +26,32 @@ Map<String, bool Function()> cases = {
     final s = Session(w)..hear('الحمذ');
     return s.marks[0] == u && s.marks[1] == h && s.cursor == 0;
   },
+  'استبدال كلمة: أحمر وتُعرف المسموعة': () {
+    final s = Session(w)..hear('الحمد لله مالك العالمين');
+    return s.marks[2] == Mark.wrong && s.spoken[2] == 'مالك' && s.marks[3] == c;
+  },
+  'خطآن متتاليان ثم عودة': () {
+    final s = Session(w)..hear('الحمد قمر شجر العالمين الرحمن الرحيم');
+    return s.marks[1] == Mark.wrong && s.marks[2] == Mark.wrong && s.marks[5] == c;
+  },
+  'حذف كلمة مع سياق': () => (Session(w)..hear('الحمد رب العالمين')).marks[1] == Mark.wrong,
+  'تشويه قريب ليس خطأ مؤكداً': () => !(Session(w)..hear('الحمد لله ربي العالمين')).marks.contains(Mark.wrong),
+  'النتيجة الجزئية لا تحكم بخطأ': () {
+    final s = Session(w)..hear('الحمد قمر العالمين الرحمن', partial: true);
+    return s.cursor == 1 && !s.marks.contains(Mark.wrong);
+  },
+  'حدود المقاطع': () {
+    final s = Session(w)..hear('الحمد لله')..hear('رب العالمين')..hear('الرحمن الرحيم');
+    return s.marks.every((m) => m == c);
+  },
+  'مقطع ضائع لا يُتهم به القارئ': () {
+    final s = Session(w)..hear('الحمد')..hear('العالمين الرحمن');
+    return !s.marks.contains(Mark.wrong) && s.marks[1] == x && s.marks[3] == c;
+  },
+  'إبدال بكلمة سابقة': () {
+    final s = Session(w)..hear('الحمد لله الحمد العالمين');
+    return s.marks[2] == Mark.wrong;
+  },
   'ضجيج': () => (Session(w)..hear('شيء آخر')).cursor == 0,
   'المقطّع: صمت': () {
     final g = Segmenter();
@@ -33,7 +59,7 @@ Map<String, bool Function()> cases = {
   },
   'المقطّع: وقفة': () {
     final g = Segmenter();
-    return g.add(pcm(10, 3000)).isEmpty && g.add(pcm(6, 0)).length == 1;
+    return g.add(pcm(15, 3000)).isEmpty && g.add(pcm(6, 0)).length == 1;
   },
   'المقطّع: القطع الطويل لا يفقد عينات': () {
     final g = Segmenter();
