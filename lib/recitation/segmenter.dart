@@ -13,7 +13,7 @@ class Segmenter {
 
   /// لقطة من المقطع الجاري كل 0.8 ثانية لإظهار الكلمات أثناء القراءة.
   Float32List? partial() {
-    if (_voiced == 0 || _blocks.length - _shown < 8) return null;
+    if (_voiced == 0 || _blocks.length - _shown < 4) return null;
     _shown = _blocks.length;
     return Float32List.fromList([for (final b in _blocks) ...b]);
   }

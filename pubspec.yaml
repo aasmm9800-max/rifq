@@ -19,6 +19,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/audio/error.wav
     - assets/models/
     - assets/quran/quran.json
     - assets/fonts/OFL.txt

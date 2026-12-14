@@ -38,7 +38,7 @@ Map<String, bool Function()> cases = {
   'تشويه قريب ليس خطأ مؤكداً': () => !(Session(w)..hear('الحمد لله ربي العالمين')).marks.contains(Mark.wrong),
   'النتيجة الجزئية لا تحكم بخطأ': () {
     final s = Session(w)..hear('الحمد قمر العالمين الرحمن', partial: true);
-    return s.cursor == 1 && !s.marks.contains(Mark.wrong);
+    return !s.marks.contains(Mark.wrong);
   },
   'حدود المقاطع': () {
     final s = Session(w)..hear('الحمد لله')..hear('رب العالمين')..hear('الرحمن الرحيم');
@@ -55,6 +55,26 @@ Map<String, bool Function()> cases = {
   'البسملة في أول السورة ليست خطأ': () {
     final s = Session(w.sublist(2), starts: {0})..hear('بسم الله الرحمن الرحيم رب العالمين');
     return s.cursor == 2 && s.unmatched == 0 && !s.marks.contains(Mark.wrong);
+  },
+  'البدء من وسط الصفحة': () {
+    final s = Session(w)..hear('العالمين الرحمن الرحيم');
+    return s.marks[3] == c && s.marks[5] == c && !s.marks.contains(Mark.wrong) && s.marks[0] == h;
+  },
+  'الجزئية تتابع بعد كلمة غير مطابقة': () => (Session(w)..hear('الحمد قمر رب العالمين', partial: true)).marks[3] == c,
+  'نسيان آية طويلة': () {
+    const long = ['قل', 'هو', 'الله', 'احد', 'الله', 'الصمد', 'لم', 'يلد', 'ولم', 'يولد', 'ولم', 'يكن', 'له', 'كفوا', 'احد'];
+    final s = Session(long)..hear('قل')..hear('ولم يكن له');
+    return s.marks[1] == x && s.marks[9] == x && s.marks[12] == c && !s.marks.contains(Mark.wrong);
+  },
+  'الرنين يستمر ما دام خارج النص ثم يتوقف': () {
+    final s = Session(w)..hear('الحمد لله');
+    bool ring(String t) {
+      final (u, at) = (s.unmatched, s.cursor);
+      s.hear(t);
+      return s.strayed(u, at);
+    }
+
+    return ring('قمر شجر') && ring('باب نهر') && !ring('رب العالمين');
   },
   'ضجيج': () => (Session(w)..hear('شيء آخر')).cursor == 0,
   'المقطّع: صمت': () {

@@ -64,6 +64,10 @@ class Session {
   int unmatched = 0;
 
   bool get done => cursor >= words.length;
+  /// ما زال يقرأ خارج النص: كلام غير مطابق والموضع لم يتقدم.
+  bool strayed(int oldUnmatched, int oldCursor) =>
+      !done && cursor > 0 && cursor == oldCursor && unmatched > oldUnmatched && marks[cursor] != Mark.uncertain;
+
   Session copy() =>
       Session._(words, List.of(marks), cursor, repeats, unmatched)
         ..starts = starts
@@ -88,7 +92,7 @@ class Session {
   /// [partial]: نتيجة أثناء القراءة؛ تُظهر الصحيح فقط ولا تحكم بخطأ.
   void hear(String text, {bool partial = false}) {
     final heard = text.split(RegExp(r'\s+')).where((h) => _clean(h).isNotEmpty).toList();
-    if (partial && heard.isNotEmpty) heard.removeLast(); // قد تكون ناقصة
+    _locate(heard);
     _anchored = false;
     for (var n = 0; n < heard.length && !done; n++) {
       var h = heard[n];
@@ -110,12 +114,51 @@ class Session {
         repeats++;
         continue;
       }
-      if (partial) return;
+      if (partial) {
+        // لا توقف العرض عند كلمة واحدة: تابع إن تطابقت كلمتان بعدها.
+        final j = _nextWord(cursor);
+        if (j < words.length && n + 1 < heard.length && similarity(words[j], h) == 1 && similarity(words[_nextWord(j).clamp(0, words.length - 1)], heard[n + 1]) == 1) {
+          _accept(j, Mark.correct);
+        }
+        continue;
+      }
       if (_jump(heard, n, h)) continue;
+      if (_skipFar(heard, n)) continue;
       unmatched++;
       _pending.add(h);
       if (similarity(words[cursor], h) >= 0.6) marks[cursor] = Mark.uncertain;
     }
+  }
+
+  /// بدء القراءة من وسط الصفحة: ثلاث كلمات متتالية تحدد الموضع دون احتساب خطأ.
+  void _locate(List<String> heard) {
+    if (heard.length < 3 || marks.any((m) => m != Mark.hidden)) return;
+    final real = [for (var i = 0; i < words.length; i++) if (variants(words[i]).isNotEmpty) i];
+    bool at(int k) => [0, 1, 2].every((d) => similarity(words[real[k + d]], heard[d]) == 1);
+    if (real.length < 3 || at(0)) return;
+    for (var k = 1; k + 2 < real.length; k++) {
+      if (at(k)) {
+        cursor = real[k];
+        return;
+      }
+    }
+  }
+
+  /// نسيان آية أو أكثر: ثلاث كلمات متتالية لاحقة تثبت الموضع الجديد.
+  bool _skipFar(List<String> heard, int n) {
+    if (n + 2 >= heard.length || marks.every((m) => m == Mark.hidden)) return false;
+    final real = [for (var i = cursor; i < words.length && i < cursor + 80; i++) if (variants(words[i]).isNotEmpty) i];
+    for (var k = 1; k + 2 < real.length; k++) {
+      if ([0, 1, 2].every((d) => similarity(words[real[k + d]], heard[n + d]) == 1)) {
+        for (final i in real.take(k)) {
+          marks[i] = Mark.skipped;
+        }
+        _accept(real[k], Mark.correct);
+        _anchored = true;
+        return true;
+      }
+    }
+    return false;
   }
 
   List<int> _ahead() => [

@@ -7,7 +7,6 @@ import '../mushaf/index_screen.dart';
 import '../mushaf/page_text.dart';
 import 'aligner.dart';
 import 'engine.dart';
-import 'tone.dart';
 
 int today() => DateTime.now().millisecondsSinceEpoch ~/ 86400000;
 
@@ -28,7 +27,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   List<Ayah>? surah; // وضع السورة الكاملة
   Session? session, preview;
   bool listening = false, colors = true;
-  double size = 24;
 
   bool get testing => session != null;
   List<Ayah> get ayahs => surah ?? widget.quran.pages[page];
@@ -37,12 +35,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SharedPreferences.getInstance().then((p) {
       if (!mounted) return;
       setState(() {
         prefs = p;
         page = p.getInt('page') ?? 0;
-        size = p.getDouble('size') ?? 24;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (pager.hasClients) pager.jumpToPage(page);
@@ -83,7 +81,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     HapticFeedback.vibrate();
     try {
       // دون طلب تركيز صوتي كي لا يتوقف التسجيل.
-      await player.play(BytesSource(alertWav(), mimeType: 'audio/wav'),
+      await player.play(AssetSource('audio/error.wav'),
           ctx: AudioContext(android: const AudioContextAndroid(audioFocus: AndroidAudioFocus.none)));
     } catch (e) {
       debugPrint('rifq: alert failed $e');
@@ -95,13 +93,17 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (partial) {
       preview = s.copy()..hear(text, partial: true);
     } else {
+      final (unmatched, cursor) = (s.unmatched, s.cursor);
       s.hear(text);
       preview = null;
       var fresh = false;
       for (var i = 0; i < s.marks.length; i++) {
-        if (s.marks[i] == Mark.wrong && alerted.add(i)) fresh = true;
+        // الرنين للخطأ وللنسيان معاً. علامات الوقف لا تُحسب.
+        final missed = s.marks[i] == Mark.wrong || s.marks[i] == Mark.skipped;
+        if (missed && variants(s.words[i]).isNotEmpty && alerted.add(i)) fresh = true;
       }
-      if (fresh) _beep();
+      // يستمر الرنين مع كل مقطع خاطئ حتى يعود القارئ إلى النص.
+      if (fresh || s.strayed(unmatched, cursor)) _beep();
     }
     setState(() {});
   }
@@ -121,10 +123,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _help({bool wholeAyah = false}) async {
-    await _stop();
+  // لا نوقف الميكروفون: القراءة تستمر من بعد الكلمة المُظهرة.
+  void _help({bool wholeAyah = false}) {
     final s = session!;
     setState(() {
+      preview = null;
       if (!wholeAyah) return s.help();
       var end = 0;
       for (final a in ayahs) {
@@ -198,20 +201,18 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
-  Widget _view(List<Ayah> list, bool current) => SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
-      child: PageText(
-          ayahs: list,
-          names: widget.quran.names,
-          marks: (preview ?? session)?.marks ?? const [],
-          cursor: (preview ?? session)?.cursor ?? 0,
-          testing: current && testing,
-          colors: colors,
-          size: size));
-
-  void _resize(double d) {
-    setState(() => size = (size + d).clamp(18, 40));
-    prefs?.setDouble('size', size);
+  Widget _view(List<Ayah> list, bool current) {
+    final text = PageText(
+        ayahs: list,
+        names: widget.quran.names,
+        marks: (preview ?? session)?.marks ?? const [],
+        cursor: (preview ?? session)?.cursor ?? 0,
+        testing: current && testing,
+        colors: colors);
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        // السورة الطويلة كاملة تُعرض بالتمرير.
+        child: surah != null && list.length > 15 ? SingleChildScrollView(child: SizedBox(height: list.length * 55, child: text)) : text);
   }
 
   @override
@@ -220,7 +221,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final marked = prefs?.getStringList('bookmarks')?.contains('$page') ?? false;
     final s = session;
     return Scaffold(
-      appBar: AppBar(title: Text(surah == null ? 'ص ${page + 1} • جزء ${first.juz}' : widget.quran.names[first.surah - 1], style: const TextStyle(fontSize: 16)), actions: [
+      appBar: AppBar(toolbarHeight: 44, title: Text(surah == null ? 'ص ${page + 1} • جزء ${first.juz}' : widget.quran.names[first.surah - 1], style: const TextStyle(fontSize: 16)), actions: [
         IconButton(tooltip: 'الفهرس والبحث', icon: const Icon(Icons.menu_book), onPressed: _index),
         IconButton(
             tooltip: 'علامة مرجعية',
@@ -237,14 +238,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             onSelected: (v) {
               if (v == 0) setState(() => colors = !colors);
               if (v == 1) _legend();
-              if (v == 2) _resize(2);
-              if (v == 3) _resize(-2);
             },
             itemBuilder: (_) => [
                   CheckedPopupMenuItem(value: 0, checked: colors, child: const Text('ألوان التجويد')),
                   const PopupMenuItem(value: 1, child: Text('دليل الوقف والتجويد')),
-                  const PopupMenuItem(value: 2, child: Text('تكبير الخط')),
-                  const PopupMenuItem(value: 3, child: Text('تصغير الخط')),
                 ]),
       ]),
       body: Column(children: [

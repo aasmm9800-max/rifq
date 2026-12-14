@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../data/quran.dart';
 import '../recitation/aligner.dart';
@@ -43,27 +44,58 @@ class PageText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
-    final style = TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 2.1, color: ink);
-    final out = <Widget>[];
+    return LayoutBuilder(builder: (context, box) {
+      // أكبر خط تتسع معه الصفحة كاملة في الشاشة.
+      var low = 9.0, high = 34.0;
+      for (var k = 0; k < 7; k++) {
+        final mid = (low + high) / 2;
+        _height(mid, box.maxWidth, ink) <= box.maxHeight ? low = mid : high = mid;
+      }
+      return SingleChildScrollView(child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight), child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final b in _blocks(low, ink, shake: true))
+          b == null ? const SizedBox.shrink() : b.$1 == null
+              ? Text.rich(b.$2, textAlign: b.$3, textDirection: TextDirection.rtl, textScaler: TextScaler.noScaling)
+              : SurahFrame(name: b.$1!, size: low),
+      ])));
+    });
+  }
+
+  double _height(double f, double width, Color ink) {
+    var total = 4.0;
+    for (final b in _blocks(f, ink)) {
+      if (b == null) continue;
+      if (b.$1 != null) {
+        total += f * 2.4;
+        continue;
+      }
+      final t = TextPainter(text: b.$2, textAlign: b.$3, textDirection: TextDirection.rtl)..layout(minWidth: width, maxWidth: width);
+      total += t.height;
+      t.dispose();
+    }
+    return total;
+  }
+
+  /// كل عنصر: (اسم السورة للإطار، أو نص ومحاذاته).
+  List<(String?, TextSpan, TextAlign)?> _blocks(double f, Color ink, {bool shake = false}) {
+    final style = TextStyle(fontFamily: 'AmiriQuran', fontSize: f, height: 1.9, color: ink);
+    final out = <(String?, TextSpan, TextAlign)?>[];
     var spans = <InlineSpan>[];
     var i = 0;
     void flush() {
-      if (spans.isEmpty) return;
-      out.add(Text.rich(TextSpan(children: spans), textAlign: TextAlign.justify, textDirection: TextDirection.rtl, style: style));
+      if (spans.isNotEmpty) out.add((null, TextSpan(style: style, children: spans), TextAlign.justify));
       spans = [];
     }
 
     for (final a in ayahs) {
       if (a.number == 1) {
         flush();
-        out.add(Text('سورة ${names[a.surah - 1]}', textAlign: TextAlign.center, style: style.copyWith(color: gold)));
-        if (a.surah != 1 && a.surah != 9) out.add(Text(basmala, textAlign: TextAlign.center, style: style));
+        out.add((names[a.surah - 1], const TextSpan(), TextAlign.center));
+        if (a.surah != 1 && a.surah != 9) out.add((null, TextSpan(text: basmala, style: style), TextAlign.center));
       }
       var offset = 0;
       for (final w in a.words) {
         final at = i++;
         if (!testing) {
-          // تلوين الأحكام داخل الكلمة.
           var done = 0;
           if (colors) {
             for (final (s, e, rule) in a.rules) {
@@ -85,18 +117,75 @@ class PageText extends StatelessWidget {
             Mark.helped => gold,
             Mark.hidden => null,
           };
-          spans.add(TextSpan(text: w, style: TextStyle(color: c ?? Colors.transparent, backgroundColor: c == null && m == Mark.uncertain ? const Color(0x66E0B83C) : null)));
+          if (shake && (m == Mark.wrong || m == Mark.skipped) && variants(w).isNotEmpty) {
+            spans.add(WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: Shake(key: ValueKey(at), child: Text(w, textDirection: TextDirection.rtl, textScaler: TextScaler.noScaling, style: style.copyWith(color: c)))));
+          } else {
+            spans.add(TextSpan(
+              text: w,
+              style: TextStyle(
+                  color: c ?? Colors.transparent,
+                  decoration: TextDecoration.underline,
+                  decorationColor: c == null ? const Color(0x40B08D3C) : Colors.transparent,
+                  backgroundColor: c == null && m == Mark.uncertain ? const Color(0x66E0B83C) : null)));
+          }
         }
         spans.add(const TextSpan(text: ' '));
         offset += w.length + 1;
       }
-      spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: GestureDetector(
-              onTap: () => onAyah?.call(a),
-              child: Text('\u06DD${arabicNumber(a.number)} ', textScaler: TextScaler.noScaling, style: style.copyWith(color: gold, height: 1.4)))));
+      spans.add(TextSpan(text: '\u06DD${arabicNumber(a.number)} ', style: const TextStyle(color: gold)));
     }
     flush();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+    return out;
   }
+}
+
+/// إطار منقوش لاسم السورة، مرسوم برمجياً.
+class SurahFrame extends StatelessWidget {
+  const SurahFrame({super.key, required this.name, required this.size});
+  final String name;
+  final double size;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+      height: size * 2.4,
+      child: CustomPaint(painter: _Ornament(), child: Center(child: Text('سُورَةُ $name', textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'AmiriQuran', fontSize: size, height: 1.3)))));
+}
+
+class _Ornament extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size s) {
+    final line = Paint()..style = PaintingStyle.stroke..strokeWidth = 1.4..color = gold;
+    final green = Paint()..color = const Color(0xFF0B6B50);
+    final r = Rect.fromLTWH(1, 3, s.width - 2, s.height - 6);
+    canvas.drawRect(r, line);
+    canvas.drawRect(r.deflate(3), line..strokeWidth = .7);
+    final h = r.height / 2 - 4, side = s.width * .26;
+    for (final left in [r.left + 6, r.right - 6 - side]) {
+      final step = side / 3;
+      for (var k = 0; k < 3; k++) {
+        final c = Offset(left + step * (k + .5), r.center.dy);
+        final petal = Path()..moveTo(c.dx, c.dy - h);
+        for (final o in [Offset(step / 2, 0), Offset(0, h), Offset(-step / 2, 0), Offset(0, -h)]) {
+          petal.quadraticBezierTo(c.dx, c.dy, c.dx + o.dx, c.dy + o.dy);
+        }
+        canvas.drawPath(petal, green);
+        canvas.drawCircle(c, h / 4, Paint()..color = gold);
+        canvas.drawCircle(c, h, line);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Ornament old) => false;
+}
+
+/// تهتز الكلمة مرة واحدة عند ظهورها خطأً أو منسية، دون تحريك غيرها.
+class Shake extends StatelessWidget {
+  const Shake({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 800),
+      child: child,
+      builder: (_, t, c) => Transform.translate(offset: Offset(sin(t * pi * 10) * 6 * (1 - t), 0), child: c));
 }
