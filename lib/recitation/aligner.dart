@@ -15,11 +15,33 @@ String plain(String s, bool dagger) => s.split(' ').map((w) => _clean(dagger ? w
 
 const _openers = {'اعوذ', 'بالله', 'من', 'الشيطان', 'الرجيم', 'بسم', 'الله', 'الرحمن', 'الرحيم'};
 
-/// صيغ إملائية محتملة للكلمة العثمانية (بسبب الألف الخنجرية).
-Set<String> variants(String w) => {
-      _clean(w.replaceAll('\u0670', '')),
-      _clean(w.replaceAll(RegExp('[وىي]\u0670'), 'ا').replaceAll('\u0670', 'ا')),
-    }..remove('');
+final _cache = <String, Set<String>>{};
+
+/// كل الصيغ الإملائية المحتملة لكلمة (رسم عثماني أو إملاء عادي).
+Set<String> variants(String w) => _cache[w] ??= _forms(w);
+
+Set<String> _forms(String word) {
+  // همزة فوق تطويلة في الرسم العثماني.
+  final w = word.replaceAll(RegExp('\u0640[\u064B-\u0652]*\u0654'), 'ئ').replaceAll('\u0654', 'ء');
+  final raw = {
+    w,
+    w.replaceAll(RegExp('[\u06E6\u06E7]'), 'ي').replaceAll('\u06E5', 'و'),
+  };
+  // «اليل» و«الذين»: لام واحدة أو اثنتان.
+  raw.addAll([for (final r in raw) r.replaceFirst('ٱلَّ', 'ٱللَّ')]);
+  final out = <String>{};
+  for (final r in raw) {
+    for (final d in [r.replaceAll('\u0670', ''), r.replaceAll(RegExp('[وىي]\u0670'), 'ا').replaceAll('\u0670', 'ا')]) {
+      final c = _clean(d).replaceAll(RegExp('[ئؤ]'), 'ء');
+      for (var f in [c, c.replaceAll('ء', 'ا'), c.replaceAll('ء', 'ي'), c.replaceAll('ء', '')]) {
+        f = f.replaceAll(RegExp('ا+'), 'ا');
+        if (f.endsWith('وا')) out.add(f.substring(0, f.length - 1));
+        out.add(f);
+      }
+    }
+  }
+  return out..remove('');
+}
 
 int distance(String a, String b) {
   var prev = List<int>.generate(b.length + 1, (i) => i);
@@ -35,12 +57,22 @@ int distance(String a, String b) {
 }
 
 double similarity(String expected, String heard) {
+  final a = variants(expected), b = variants(heard);
+  if (a.isEmpty || b.isEmpty) return 0;
+  if (a.any(b.contains)) return 1;
   var best = 0.0;
-  final h = _clean(heard);
-  for (final v in variants(expected)) {
-    best = max(best, 1 - distance(v, h) / max(v.length, h.length));
+  for (final v in a) {
+    for (final h in b) {
+      best = max(best, 1 - distance(v, h) / max(v.length, h.length));
+    }
   }
   return best;
+}
+
+/// المسموع جزء مقطوع من الكلمة: ليس خطأ من القارئ.
+bool clipped(String expected, String heard) {
+  final h = _clean(heard);
+  return h.length <= 2 || variants(expected).any((v) => v.startsWith(h));
 }
 
 class Session {
@@ -190,9 +222,11 @@ class Session {
       final sure = gap.length <= 3 &&
           gap.every((i) => marks[i] != Mark.uncertain) &&
           ((two && clear && (_pending.isNotEmpty || _anchored)) || (long && gap.length == 1 && _pending.length == 1 && clear && cursor > 0));
+      // كلمة انقطع صوتها، أو أداة قصيرة أسقطها النموذج: برتقالي دون رنين.
+      final cut = gap.length == 1 && (_pending.isEmpty ? variants(words[gap[0]]).every((v) => v.length <= 2) : _pending.length == 1 && clipped(words[gap[0]], _pending[0]));
       for (var i = 0; i < gap.length; i++) {
-        marks[gap[i]] = sure ? Mark.wrong : Mark.skipped;
-        if (sure && _pending.isNotEmpty) spoken[gap[i]] = _pending[i];
+        marks[gap[i]] = cut ? Mark.uncertain : (sure ? Mark.wrong : Mark.skipped);
+        if (!cut && sure && _pending.isNotEmpty) spoken[gap[i]] = _pending[i];
       }
       _accept(j, Mark.correct);
       _anchored = true;
