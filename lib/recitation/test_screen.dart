@@ -1,51 +1,86 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../data/quran.dart';
+import '../mushaf/index_screen.dart';
 import '../mushaf/page_text.dart';
 import 'aligner.dart';
 import 'engine.dart';
 import 'tone.dart';
 
-class TestScreen extends StatefulWidget {
-  const TestScreen({super.key, required this.surah});
-  final Map<String, dynamic> surah;
+int today() => DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+
+class ReaderScreen extends StatefulWidget {
+  const ReaderScreen({super.key, required this.quran});
+  final Quran quran;
   @override
-  State<TestScreen> createState() => _TestScreenState();
+  State<ReaderScreen> createState() => _ReaderScreenState();
 }
 
-class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
+class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver {
   final engine = Engine();
   final player = AudioPlayer();
+  final pager = PageController();
   final alerted = <int>{};
-  Session? preview;
-  late final List<dynamic> verses = widget.surah['verses'] as List;
-  late RangeValues range = RangeValues(1, verses.length.clamp(1, 10).toDouble());
-  late Session session;
-  late List<List<String>> ayahs;
-  bool testing = false;
-  bool listening = false;
-  double size = 26;
-  DateTime started = DateTime.now();
+  SharedPreferences? prefs;
+  int page = 0;
+  List<Ayah>? surah; // وضع السورة الكاملة
+  Session? session, preview;
+  bool listening = false, colors = true;
+  double size = 24;
+
+  bool get testing => session != null;
+  List<Ayah> get ayahs => surah ?? widget.quran.pages[page];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _reset();
+    SharedPreferences.getInstance().then((p) {
+      if (!mounted) return;
+      setState(() {
+        prefs = p;
+        page = p.getInt('page') ?? 0;
+        size = p.getDouble('size') ?? 24;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (pager.hasClients) pager.jumpToPage(page);
+      });
+    });
   }
 
-  void _reset() {
-    ayahs = [
-      for (var i = range.start.round() - 1; i < range.end.round(); i++)
-        (verses[i]['text'] as String).split(' ')
-    ];
-    session = Session([for (final a in ayahs) ...a]);
-    started = DateTime.now();
+  Session _newSession() {
+    final starts = <int>{};
+    var n = 0;
+    for (final a in ayahs) {
+      if (a.number == 1 && a.surah != 9) starts.add(n);
+      n += a.words.length;
+    }
     alerted.clear();
+    preview = null;
+    return Session([for (final a in ayahs) ...a.words], starts: {0, ...starts});
+  }
+
+  Future<void> _stop() async {
+    if (mounted) setState(() => listening = false);
+    await engine.stop();
     preview = null;
   }
 
+  Future<void> _end() async {
+    await _stop();
+    if (mounted) setState(() => session = null);
+  }
+
+  void _say(String m) {
+    if (!mounted) return;
+    setState(() => listening = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
   Future<void> _beep() async {
+    HapticFeedback.vibrate();
     try {
       // دون طلب تركيز صوتي كي لا يتوقف التسجيل.
       await player.play(BytesSource(alertWav(), mimeType: 'audio/wav'),
@@ -56,24 +91,19 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
   }
 
   void _heard(String text, bool partial) {
+    final s = session!;
     if (partial) {
-      preview = session.copy()..hear(text, partial: true);
+      preview = s.copy()..hear(text, partial: true);
     } else {
-      session.hear(text);
+      s.hear(text);
       preview = null;
       var fresh = false;
-      for (var i = 0; i < session.marks.length; i++) {
-        if (session.marks[i] == Mark.wrong && alerted.add(i)) fresh = true;
+      for (var i = 0; i < s.marks.length; i++) {
+        if (s.marks[i] == Mark.wrong && alerted.add(i)) fresh = true;
       }
       if (fresh) _beep();
     }
     setState(() {});
-  }
-
-  Future<void> _stop() async {
-    if (mounted) setState(() => listening = false);
-    await engine.stop();
-    preview = null;
   }
 
   Future<void> _mic() async {
@@ -91,44 +121,67 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _say(String m) {
-    if (!mounted) return;
-    setState(() => listening = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
-  }
-
   Future<void> _help({bool wholeAyah = false}) async {
     await _stop();
+    final s = session!;
     setState(() {
-      if (!wholeAyah) return session.help();
+      if (!wholeAyah) return s.help();
       var end = 0;
       for (final a in ayahs) {
-        end += a.length;
-        if (end > session.cursor) break;
+        end += a.words.length;
+        if (end > s.cursor) break;
       }
-      while (session.cursor < end && !session.done) {
-        session.help();
+      while (s.cursor < end && !s.done) {
+        s.help();
       }
     });
   }
 
   Future<void> _finish() async {
     await _stop();
-    final total = session.words.where((w) => variants(w).isNotEmpty).length;
-    final ok = session.count(Mark.correct);
-    final report = 'سورة ${widget.surah['name']}\n'
-        'تعرّف عليها: $ok من $total\n'
-        'متجاوزة (محتملة): ${session.count(Mark.skipped)}\n'
-        'أخطاء مؤكدة: ${session.count(Mark.wrong)}\n'
-        'غير مؤكدة: ${session.count(Mark.uncertain)}\n'
-        'بالمساعدة: ${session.count(Mark.helped)}\n'
-        'مكررة: ${session.repeats}، لم تُطابق: ${session.unmatched}\n'
-        'المدة: ${DateTime.now().difference(started).inSeconds} ثانية';
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('results', [...?p.getStringList('results'), '${DateTime.now()}\n$report']);
+    final s = session!;
+    final total = s.words.where((w) => variants(w).isNotEmpty).length;
+    final errors = s.count(Mark.wrong) + s.count(Mark.skipped) + s.count(Mark.helped);
+    final report = 'صحيحة: ${s.count(Mark.correct)} من $total\nأخطاء مؤكدة: ${s.count(Mark.wrong)}\nمتجاوزة: ${s.count(Mark.skipped)}\nبالمساعدة: ${s.count(Mark.helped)}';
+    // مراجعة متباعدة: خطأ = غداً، إتقان = ضعف المدة. تُحسب عند إكمال الصفحة فقط.
+    if (surah == null && s.done) {
+      final old = int.tryParse(prefs?.getString('gap$page') ?? '') ?? 1;
+      final gap = errors > 0 ? 1 : (old * 2).clamp(1, 30);
+      await prefs?.setString('gap$page', '$gap');
+      await prefs?.setInt('due$page', today() + gap);
+    }
     if (!mounted) return;
     await showDialog<void>(context: context, builder: (_) => AlertDialog(title: const Text('نتيجة الاختبار'), content: Text(report)));
   }
+
+  void _go(int p, {bool whole = false, int surahNumber = 0}) {
+    setState(() {
+      surah = whole ? widget.quran.ayahs.where((a) => a.surah == surahNumber).toList() : null;
+      page = p;
+    });
+    prefs?.setInt('page', p);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (pager.hasClients) pager.jumpToPage(p);
+    });
+  }
+
+  Future<void> _index() async {
+    await _end();
+    if (!mounted || prefs == null) return;
+    final r = await Navigator.push<(int, int)>(context, MaterialPageRoute(builder: (_) => IndexScreen(quran: widget.quran, prefs: prefs!)));
+    if (r != null) _go(r.$1, whole: r.$2 > 0, surahNumber: r.$2);
+  }
+
+  void _legend() => showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('علامات الوقف', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('مـ (\u06D8) وقف لازم\nلا (\u06D9) لا تقف\nج (\u06DA) وقف جائز\nصلى (\u06D6) الوصل أولى\nقلى (\u06D7) الوقف أولى\n∴ (\u06DB) قف على أحد الموضعين', style: TextStyle(fontFamily: 'AmiriQuran', fontSize: 20, height: 2)),
+            const Text('ألوان التجويد', style: TextStyle(fontWeight: FontWeight.bold)),
+            for (final (name, color) in tajweed.values) Row(children: [Icon(Icons.circle, color: color, size: 14), const SizedBox(width: 8), Text(name)]),
+            const Divider(),
+            const Text('النص: Tanzil.net — أحكام التجويد: cpfair/quran-tajweed (CC BY 4.0)'),
+          ]));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -141,65 +194,98 @@ class _TestScreenState extends State<TestScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     engine.dispose();
     player.dispose();
+    pager.dispose();
     super.dispose();
   }
 
+  Widget _view(List<Ayah> list, bool current) => SingleChildScrollView(
+      padding: const EdgeInsets.all(14),
+      child: PageText(
+          ayahs: list,
+          names: widget.quran.names,
+          marks: (preview ?? session)?.marks ?? const [],
+          cursor: (preview ?? session)?.cursor ?? 0,
+          testing: current && testing,
+          colors: colors,
+          size: size));
+
+  void _resize(double d) {
+    setState(() => size = (size + d).clamp(18, 40));
+    prefs?.setDouble('size', size);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('${widget.surah['name']}'), actions: [
-          IconButton(tooltip: 'تصغير الخط', icon: const Icon(Icons.text_decrease), onPressed: () => setState(() => size = (size - 2).clamp(18, 44))),
-          IconButton(tooltip: 'تكبير الخط', icon: const Icon(Icons.text_increase), onPressed: () => setState(() => size = (size + 2).clamp(18, 44))),
-        ]),
-        body: Column(children: [
-          if (!testing && verses.length > 1)
-            RangeSlider(
-                values: range,
-                min: 1,
-                max: verses.length.toDouble(),
-                divisions: verses.length - 1,
-                labels: RangeLabels('${range.start.round()}', '${range.end.round()}'),
-                onChanged: (v) => setState(() {
-                      range = v;
-                      _reset();
-                    })),
-          Expanded(
-              child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: PageText(ayahs: ayahs, firstAyah: range.start.round(), marks: (preview ?? session).marks, cursor: (preview ?? session).cursor, testing: testing, size: size))),
-          if (testing && session.spoken.isNotEmpty)
-            ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 80),
-                child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-                  for (final e in session.spoken.entries) Text('سمع التطبيق «${e.value}» والصحيح «${session.words[e.key]}»'),
-                ])),
-          SafeArea(
-              child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
-            if (!testing)
-              FilledButton(
-                  onPressed: () => setState(() {
-                        _reset();
-                        testing = true;
-                      }),
-                  child: const Text('اختبار الحفظ'))
-            else ...[
-              FilledButton.icon(onPressed: _mic, icon: Icon(listening ? Icons.stop : Icons.mic), label: Text(listening ? 'إيقاف' : 'اقرأ')),
-              OutlinedButton(onPressed: _help, child: const Text('أظهر كلمة')),
-              OutlinedButton(onPressed: () => _help(wholeAyah: true), child: const Text('أظهر الآية')),
-              TextButton(
-                  onPressed: () async {
-                    await _stop();
-                    setState(_reset);
-                  },
-                  child: const Text('إعادة')),
-              TextButton(onPressed: _finish, child: const Text('النتيجة')),
-              TextButton(
-                  onPressed: () async {
-                    await _stop();
-                    setState(() => testing = false);
-                  },
-                  child: const Text('إنهاء')),
-            ],
-          ])),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final first = ayahs.first;
+    final marked = prefs?.getStringList('bookmarks')?.contains('$page') ?? false;
+    final s = session;
+    return Scaffold(
+      appBar: AppBar(title: Text(surah == null ? 'ص ${page + 1} • جزء ${first.juz}' : widget.quran.names[first.surah - 1], style: const TextStyle(fontSize: 16)), actions: [
+        IconButton(tooltip: 'الفهرس والبحث', icon: const Icon(Icons.menu_book), onPressed: _index),
+        IconButton(
+            tooltip: 'علامة مرجعية',
+            icon: Icon(marked ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: surah != null
+                ? null
+                : () async {
+                    final list = [...?prefs?.getStringList('bookmarks')];
+                    marked ? list.remove('$page') : list.add('$page');
+                    await prefs?.setStringList('bookmarks', list);
+                    setState(() {});
+                  }),
+        PopupMenuButton<int>(
+            onSelected: (v) {
+              if (v == 0) setState(() => colors = !colors);
+              if (v == 1) _legend();
+              if (v == 2) _resize(2);
+              if (v == 3) _resize(-2);
+            },
+            itemBuilder: (_) => [
+                  CheckedPopupMenuItem(value: 0, checked: colors, child: const Text('ألوان التجويد')),
+                  const PopupMenuItem(value: 1, child: Text('دليل الوقف والتجويد')),
+                  const PopupMenuItem(value: 2, child: Text('تكبير الخط')),
+                  const PopupMenuItem(value: 3, child: Text('تصغير الخط')),
+                ]),
+      ]),
+      body: Column(children: [
+        Expanded(
+            child: surah != null
+                ? _view(surah!, true)
+                : PageView.builder(
+                    controller: pager,
+                    physics: testing ? const NeverScrollableScrollPhysics() : null,
+                    itemCount: 604,
+                    onPageChanged: (p) {
+                      setState(() => page = p);
+                      prefs?.setInt('page', p);
+                    },
+                    itemBuilder: (_, p) => _view(widget.quran.pages[p], p == page))),
+        if (s != null && s.spoken.isNotEmpty)
+          ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 70),
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+                for (final e in s.spoken.entries) Text('سمع التطبيق «${e.value}» والصحيح «${s.words[e.key]}»'),
+              ])),
+        SafeArea(
+            child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+          if (s == null) ...[
+            FilledButton(onPressed: () => setState(() => session = _newSession()), child: const Text('اختبار الحفظ')),
+            if (surah != null) TextButton(onPressed: () => _go(page), child: const Text('العودة للصفحات')),
+          ] else ...[
+            FilledButton.icon(onPressed: _mic, icon: Icon(listening ? Icons.stop : Icons.mic), label: Text(listening ? 'إيقاف' : 'اقرأ')),
+            OutlinedButton(onPressed: _help, child: const Text('أظهر كلمة')),
+            OutlinedButton(onPressed: () => _help(wholeAyah: true), child: const Text('أظهر الآية')),
+            TextButton(
+                onPressed: () async {
+                  await _stop();
+                  setState(() => session = _newSession());
+                },
+                child: const Text('إعادة')),
+            TextButton(onPressed: _finish, child: const Text('النتيجة')),
+            TextButton(onPressed: _end, child: const Text('إنهاء')),
+          ],
+        ])),
+      ]),
+    );
+  }
 }

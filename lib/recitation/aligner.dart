@@ -10,6 +10,11 @@ String _clean(String s) => s
     .replaceAll('ة', 'ه')
     .replaceAll(RegExp('[^\u0621-\u064A]'), '');
 
+/// نص مبسط للبحث.
+String plain(String s, bool dagger) => s.split(' ').map((w) => _clean(dagger ? w.replaceAll(RegExp('[وىي]\u0670'), 'ا').replaceAll('\u0670', 'ا') : w.replaceAll('\u0670', ''))).where((w) => w.isNotEmpty).join(' ');
+
+const _openers = {'اعوذ', 'بالله', 'من', 'الشيطان', 'الرجيم', 'بسم', 'الله', 'الرحمن', 'الرحيم'};
+
 /// صيغ إملائية محتملة للكلمة العثمانية (بسبب الألف الخنجرية).
 Set<String> variants(String w) => {
       _clean(w.replaceAll('\u0670', '')),
@@ -39,7 +44,7 @@ double similarity(String expected, String heard) {
 }
 
 class Session {
-  Session(this.words)
+  Session(this.words, {this.starts = const {}})
       : marks = List.filled(words.length, Mark.hidden),
         cursor = 0 {
     _skipSigns();
@@ -52,6 +57,7 @@ class Session {
   bool _anchored = false; // طابقنا كلمة في هذا المقطع نفسه
 
   final List<String> words;
+  Set<int> starts = const {}; // بدايات السور
   final List<Mark> marks;
   int cursor;
   int repeats = 0;
@@ -60,6 +66,7 @@ class Session {
   bool get done => cursor >= words.length;
   Session copy() =>
       Session._(words, List.of(marks), cursor, repeats, unmatched)
+        ..starts = starts
         ..spoken.addAll(spoken)
         .._pending.addAll(_pending);
 
@@ -85,6 +92,8 @@ class Session {
     _anchored = false;
     for (var n = 0; n < heard.length && !done; n++) {
       var h = heard[n];
+      // الاستعاذة والبسملة في أول السورة ليستا خطأ.
+      if (starts.contains(cursor) && _openers.contains(_clean(h)) && similarity(words[cursor], h) < 1) continue;
       // «يا أيها» كلمتان نطقاً وكلمة واحدة رسماً.
       if (n + 1 < heard.length && similarity(words[cursor], h) < 1 && similarity(words[cursor], h + heard[n + 1]) == 1) {
         h += heard[++n];

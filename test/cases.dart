@@ -52,6 +52,10 @@ Map<String, bool Function()> cases = {
     final s = Session(w)..hear('الحمد لله الحمد العالمين');
     return s.marks[2] == Mark.wrong;
   },
+  'البسملة في أول السورة ليست خطأ': () {
+    final s = Session(w.sublist(2), starts: {0})..hear('بسم الله الرحمن الرحيم رب العالمين');
+    return s.cursor == 2 && s.unmatched == 0 && !s.marks.contains(Mark.wrong);
+  },
   'ضجيج': () => (Session(w)..hear('شيء آخر')).cursor == 0,
   'المقطّع: صمت': () {
     final g = Segmenter();

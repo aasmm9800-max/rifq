@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 /// نغمة تنبيه هادئة (ربع ثانية) تُولَّد دون ملف صوتي.
 Uint8List alertWav() {
-  const rate = 16000, n = 4000;
+  const rate = 16000, n = 6400;
   final d = ByteData(44 + n * 2);
   void tag(int at, String s) => Uint8List.sublistView(d).setAll(at, s.codeUnits);
   tag(0, 'RIFF');
@@ -19,7 +19,8 @@ Uint8List alertWav() {
   tag(36, 'data');
   d.setUint32(40, n * 2, Endian.little);
   for (var i = 0; i < n; i++) {
-    final v = sin(2 * pi * 523 * i / rate) * sin(pi * i / n) * 9000;
+    // نغمتان هابطتان.
+    final v = sin(2 * pi * (i < n ~/ 2 ? 660 : 440) * i / rate) * sin(pi * (i % (n ~/ 2)) / (n ~/ 2)) * 24000;
     d.setInt16(44 + i * 2, v.round(), Endian.little);
   }
   return d.buffer.asUint8List();

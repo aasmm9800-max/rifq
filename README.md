@@ -20,3 +20,7 @@
 ## التراخيص
 - النص: حزمة quran-json 3.1.2 (CC BY-SA 4.0)، https://github.com/risan/quran-json
 - الخط: Amiri Quran (OFL)، assets/fonts/OFL.txt
+
+## تحديث: المصحف بالصفحات
+- النص: Tanzil Uthmani (https://tanzil.net)، دون تعديل. أحكام التجويد: cpfair/quran-tajweed (CC BY 4.0). أرقام الصفحات والأجزاء: quran-meta.
+- سماع التجويد بالصوت غير مضمّن بعد.
