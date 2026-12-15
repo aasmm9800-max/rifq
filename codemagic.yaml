@@ -27,7 +27,7 @@ workflows:
       - name: Test
         script: flutter test
       - name: Build
-        script: flutter build apk --release
+        script: flutter build apk --release --split-per-abi
         # لاحقاً: flutter build appbundle --release
     artifacts:
-      - build/app/outputs/flutter-apk/app-release.apk
+      - build/app/outputs/flutter-apk/*.apk
