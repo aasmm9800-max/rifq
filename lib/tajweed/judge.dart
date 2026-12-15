@@ -20,6 +20,7 @@ class _Unit {
 Map<int, String> judge(List<String> lines, List<int> counts, int from, int to, Heard heard) {
   final expected = StringBuffer();
   final units = <_Unit>[];
+  final owner = <int, int>{}; // موضع الصوت المتوقع -> الكلمة
   var base = 0;
   for (var a = 0; a < lines.length; a++) {
     final part = lines[a].split('|');
@@ -55,6 +56,12 @@ Map<int, String> judge(List<String> lines, List<int> counts, int from, int to, H
         units.add(found[0] == 'ڇ'
             ? _Unit('q', s + shift, e + shift, 1, 0, 0, 'ڇ', base + w)
             : _Unit('m', s + shift, e + shift, length, last ? 6 : length, last ? 2 : length, ph[s], base + w));
+      }
+      for (final w in inside) {
+        if (midStop && w == inside.last) continue;
+        for (var i = spans[w]!.$1; i < spans[w]!.$2; i++) {
+          owner[i + shift] = base + w;
+        }
       }
       expected.write(ph.substring(start, end));
     }
@@ -120,6 +127,15 @@ Map<int, String> judge(List<String> lines, List<int> counts, int from, int to, H
       _ => count < u.golden - 1 ? 'الغنة' : null,
     };
     if (note != null) notes[u.word] = note;
+  }
+  // الحركات: فتحة/ضمة/كسرة قُرئت غير المطلوبة، والحروف حولها مطابقة.
+  const names = {'َ': 'الفتحة', 'ُ': 'الضمة', 'ِ': 'الكسرة'};
+  for (var i = 2; i < n - 2; i++) {
+    final j = at[i];
+    final w = owner[i];
+    if (w == null || j < 1 || j + 1 >= m || !names.containsKey(ref[i]) || !names.containsKey(got[j]) || ref[i] == got[j]) continue;
+    if (ref[i - 1] != got[j - 1] || ref[i + 1] != got[j + 1] || heard.probs[j] < 0.85) continue;
+    notes[w] = 'الحركة (${names[ref[i]]} وقُرئت ${names[got[j]]})';
   }
   return notes;
 }

@@ -98,6 +98,15 @@ Map<String, bool Function()> cases = {
     Map<int, String> run(String t) => judge([line], [n], 0, n, Heard(t, List.filled(t.length, 1.0)));
     return run(good).isEmpty && run(good.replaceFirst('ںںں', 'ن')).values.contains('الإخفاء') && run(good.replaceFirst('ۦۦ', '')).values.any((v) => v.startsWith('المد'));
   },
+  'الحركة: ضمة بدل فتحة تُلتقط': () {
+    final line = File('assets/tajweed/ref.txt').readAsLinesSync().firstWhere((l) => l.startsWith('تَںںںزِۦۦلَلعَزِ'));
+    final good = line.split('|')[0];
+    final n = line.split('|')[1].split(';').length;
+    final at = good.indexOf('عَ') + 1;
+    final bad = good.replaceRange(at, at + 1, 'ُ');
+    final notes = judge([line], [n], 0, n, Heard(bad, List.filled(bad.length, 1.0)));
+    return notes.values.single.startsWith('الحركة');
+  },
   'ضجيج': () => (Session(w)..hear('شيء آخر')).cursor == 0,
   'المقطّع: صمت': () {
     final g = Segmenter();
