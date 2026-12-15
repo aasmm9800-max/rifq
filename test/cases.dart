@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:typed_data';
+import '../lib/tajweed/judge.dart';
 import '../lib/recitation/aligner.dart';
 import '../lib/recitation/segmenter.dart';
 
@@ -87,6 +89,14 @@ Map<String, bool Function()> cases = {
   'كلمة مقطوعة لا ترن': () {
     final s = Session(w)..hear('الحمد ل رب العالمين');
     return s.marks[1] == u;
+  },
+  'التجويد: قراءة سليمة بلا ملاحظات ثم مد قصير وإخفاء ناقص': () {
+    // يس 5: المرجع، ثم المسموع معدلاً.
+    final line = File('assets/tajweed/ref.txt').readAsLinesSync().firstWhere((l) => l.startsWith('تَںںںزِۦۦلَلعَزِ'));
+    final good = line.split('|')[0];
+    final n = line.split('|')[1].split(';').length;
+    Map<int, String> run(String t) => judge([line], [n], 0, n, Heard(t, List.filled(t.length, 1.0)));
+    return run(good).isEmpty && run(good.replaceFirst('ںںں', 'ن')).values.contains('الإخفاء') && run(good.replaceFirst('ۦۦ', '')).values.any((v) => v.startsWith('المد'));
   },
   'ضجيج': () => (Session(w)..hear('شيء آخر')).cursor == 0,
   'المقطّع: صمت': () {

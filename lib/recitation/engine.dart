@@ -22,6 +22,8 @@ class Engine {
   bool _disposed = false;
   void Function(String text, bool partial)? onText;
   void Function(String)? onError;
+  void Function(Float32List)? onAudio; // صوت المقطع النهائي بعد نصه
+  final _finals = <Float32List>[];
 
   Future<void> _load() async {
     final dir = (await getApplicationSupportDirectory()).path;
@@ -47,6 +49,10 @@ class Engine {
         return;
       }
       ok ? onText?.call(value, partial) : onError?.call(value);
+      if (!partial && _finals.isNotEmpty) {
+        final audio = _finals.removeAt(0);
+        if (ok) onAudio?.call(audio);
+      }
       if (--_pending == 0) _drain?.complete();
     });
     await Isolate.spawn(_run, (port.sendPort, dir));
@@ -79,6 +85,7 @@ class Engine {
   void _send(Float32List samples, {bool partial = false}) {
     if (_worker == null) return;
     _pending++;
+    if (!partial) _finals.add(samples);
     _worker!.send((samples, partial));
   }
 

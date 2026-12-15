@@ -32,7 +32,8 @@ const tajweed = <String, (String, Color)>{
 
 /// الإخفاء يغيّر اللون فقط فلا تتحرك المواضع.
 class PageText extends StatelessWidget {
-  const PageText({super.key, required this.ayahs, required this.names, required this.marks, required this.testing, this.cursor = 0, this.colors = true, this.size = 24, this.onAyah});
+  const PageText({super.key, required this.ayahs, required this.names, required this.marks, required this.testing, this.cursor = 0, this.colors = true, this.size = 24, this.onAyah, this.review = const {}});
+  final Map<int, String> review;
   final List<Ayah> ayahs;
   final List<String> names;
   final List<Mark> marks;
@@ -125,7 +126,8 @@ class PageText extends StatelessWidget {
               style: TextStyle(
                   color: c ?? Colors.transparent,
                   decoration: TextDecoration.underline,
-                  decorationColor: c == null ? const Color(0x40B08D3C) : Colors.transparent,
+                  decorationStyle: review.containsKey(at) ? TextDecorationStyle.wavy : TextDecorationStyle.solid,
+                  decorationColor: review.containsKey(at) ? const Color(0xFF7B1FA2) : (c == null ? const Color(0x40B08D3C) : Colors.transparent),
                   backgroundColor: c == null && m == Mark.uncertain ? const Color(0x66E0B83C) : null)));
           }
         }

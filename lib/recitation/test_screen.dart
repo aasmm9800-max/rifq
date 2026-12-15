@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/quran.dart';
 import '../mushaf/index_screen.dart';
 import '../mushaf/page_text.dart';
+import '../tajweed/worker.dart';
 import 'aligner.dart';
 import 'engine.dart';
 
@@ -20,6 +21,11 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver {
   final engine = Engine();
   final player = AudioPlayer();
+  final tajweedWorker = TajweedWorker();
+  final review = <int, String>{}; // ملاحظات التجويد
+  List<String> reference = const [];
+  bool tajweedOn = false;
+  (int, int)? spoken;
   final pager = PageController();
   final alerted = <int>{};
   SharedPreferences? prefs;
@@ -36,11 +42,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    rootBundle.loadString('assets/tajweed/ref.txt').then((t) => reference = t.split('\n'));
     SharedPreferences.getInstance().then((p) {
       if (!mounted) return;
       setState(() {
         prefs = p;
         page = p.getInt('page') ?? 0;
+        tajweedOn = p.getBool('tajweed') ?? false;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (pager.hasClients) pager.jumpToPage(page);
@@ -56,6 +64,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       n += a.words.length;
     }
     alerted.clear();
+    review.clear();
+    spoken = null;
     preview = null;
     return Session([for (final a in ayahs) ...a.words], starts: {0, ...starts});
   }
@@ -95,6 +105,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     } else {
       final (unmatched, cursor) = (s.unmatched, s.cursor);
       s.hear(text);
+      spoken = s.cursor > cursor ? (cursor, s.cursor) : null;
       preview = null;
       var fresh = false;
       for (var i = 0; i < s.marks.length; i++) {
@@ -108,12 +119,29 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     setState(() {});
   }
 
+  /// يفحص تجويد الكلمات التي قُرئت في المقطع. بلا رنين.
+  Future<void> _tajweed(Float32List audio) async {
+    final range = spoken, current = session;
+    spoken = null;
+    if (!tajweedOn || range == null || current == null || reference.isEmpty) return;
+    final lines = [for (final a in ayahs) reference[widget.quran.ayahs.indexOf(a)]];
+    final counts = [for (final a in ayahs) a.words.length];
+    try {
+      final found = await tajweedWorker.check((audio, lines, counts, range.$1, range.$2));
+      if (mounted && identical(current, session)) setState(() => review.addAll(found));
+    } catch (e) {
+      debugPrint('rifq: tajweed $e');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر فحص التجويد: $e')));
+    }
+  }
+
   Future<void> _mic() async {
     if (listening) return _stop();
     final current = session;
     engine.onText = (text, partial) {
       if (mounted && identical(current, session)) _heard(text, partial);
     };
+    engine.onAudio = _tajweed;
     engine.onError = (e) => _say('خطأ في التعرف: $e');
     setState(() => listening = true);
     try {
@@ -196,6 +224,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     engine.dispose();
+    tajweedWorker.dispose();
     player.dispose();
     pager.dispose();
     super.dispose();
@@ -208,7 +237,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         marks: (preview ?? session)?.marks ?? const [],
         cursor: (preview ?? session)?.cursor ?? 0,
         testing: current && testing,
-        colors: colors);
+        colors: colors,
+        review: current ? review : const {});
     return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         // السورة الطويلة كاملة تُعرض بالتمرير.
@@ -222,6 +252,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final s = session;
     return Scaffold(
       appBar: AppBar(toolbarHeight: 44, title: Text(surah == null ? 'ص ${page + 1} • جزء ${first.juz}' : widget.quran.names[first.surah - 1], style: const TextStyle(fontSize: 16)), actions: [
+        FilterChip(
+            label: const Text('تجويد'),
+            selected: tajweedOn,
+            onSelected: (v) {
+              setState(() {
+                tajweedOn = v;
+                if (!v) review.clear();
+              });
+              prefs?.setBool('tajweed', v);
+            }),
         IconButton(tooltip: 'الفهرس والبحث', icon: const Icon(Icons.menu_book), onPressed: _index),
         IconButton(
             tooltip: 'علامة مرجعية',
@@ -262,6 +302,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
               constraints: const BoxConstraints(maxHeight: 70),
               child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
                 for (final e in s.spoken.entries) Text('سمع التطبيق «${e.value}» والصحيح «${s.words[e.key]}»'),
+              ])),
+        if (s != null && review.isNotEmpty)
+          ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 60),
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+                for (final e in review.entries) Text('راجع ${e.value} في «${s.words[e.key]}»', style: const TextStyle(color: Color(0xFF7B1FA2))),
               ])),
         SafeArea(
             child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [

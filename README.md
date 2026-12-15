@@ -24,3 +24,6 @@
 ## تحديث: المصحف بالصفحات
 - النص: Tanzil Uthmani (https://tanzil.net)، دون تعديل. أحكام التجويد: cpfair/quran-tajweed (CC BY 4.0). أرقام الصفحات والأجزاء: quran-meta.
 - سماع التجويد بالصوت غير مضمّن بعد.
+
+## التجويد (تجريبي)
+HisnLabs Tajweed v2 (Apache-2.0) وقواعد مختصرة من imam.py. ربط ONNX من gtbluesky/onnxruntime_flutter (MIT). قد يخطئ ولا يغني عن معلم.

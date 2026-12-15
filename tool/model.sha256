@@ -1,2 +1,3 @@
 30e585215dbcc0ad2036269a966accbcfa8f83e4f0066190a08bde9857f5b946  assets/models/model.int8.onnx
 b6d21b3555fb3fc7a89942d677e80ce4f6274896b72544671510a9c10f2d62a3  assets/models/tokens.txt
+79cca1a2fc7ef81e325a3071a5f26cfec69203ef2c63177549065cdc1022c373  assets/tajweed/model-int8.onnx
